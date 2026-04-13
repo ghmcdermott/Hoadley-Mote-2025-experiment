@@ -1,0 +1,235 @@
+---
+title: "Physiosubset"
+output: html_document
+date: "2025-07-17"
+---
+
+```{r setup, include=FALSE}
+library(dplyr)
+
+df <- read.csv("Genetlist.csv")
+str(df)
+
+genotype_counts <- df %>%
+  group_by(Origin.Nursery) %>%
+  summarise(Unique_Genotypes = n_distinct(Genotype))
+
+print(genotype_counts)
+
+
+treatment_counts <- df %>%
+  group_by(Treatment) %>%
+  summarise(Unique_Genotypes = n_distinct(Genotype))
+
+print(treatment_counts)
+```
+
+
+```{r setup, include=FALSE}
+library(dplyr)
+
+df <- read.csv("Genetlist.csv")
+
+# Step 1: Get unique genotypes per Origin.Nursery
+genotype_nursery <- df %>%
+  group_by(Genotype, Origin.Nursery) %>%
+  summarise() %>%
+  ungroup()
+
+# Step 2: Assign treatments to genotypes to balance Heat (32) and Control (33)
+genotypes <- unique(df$Genotype)  # 65 unique genotypes
+n_genotypes <- length(genotypes)  # 65
+n_heat <- 32
+n_control <- 33
+
+# Randomly assign treatments to genotypes
+treatment_assignments <- data.frame(
+  Genotype = genotypes,
+  Assigned_Treatment = sample(rep(c("Heat", "Control"), times = c(n_heat, n_control)))
+)
+
+# Merge with nursery information
+genotype_info <- genotype_nursery %>%
+  left_join(treatment_assignments, by = "Genotype")
+
+# Verify nursery distribution
+nursery_counts <- genotype_info %>%
+  group_by(Origin.Nursery) %>%
+  summarise(Count = n())
+# Should match: Key Largo In Situ (26), Looe In Situ (34), sexual recruit (5)
+
+# Step 3: For each genotype, randomly select one ramet with the assigned treatment
+subset_df <- df %>%
+  inner_join(genotype_info, by = c("Genotype", "Origin.Nursery")) %>%
+  filter(Treatment == Assigned_Treatment) %>%
+  group_by(Genotype) %>%
+  slice_sample(n = 1) %>%  # Randomly select one ramet per genotype
+  ungroup()
+
+# Step 4: Verify the results
+# Check treatment counts
+treatment_check <- subset_df %>%
+  group_by(Treatment) %>%
+  summarise(Count = n())
+print(treatment_check)  # Should show ~32 Heat, ~33 Control
+
+# Check nursery counts
+nursery_check <- subset_df %>%
+  group_by(Origin.Nursery) %>%
+  summarise(Count = n())
+print(nursery_check)  # Should show 26, 34, 5
+
+# Step 5: Save the subset to a CSV
+write.csv(subset_df, "Physiosubset.csv", row.names = FALSE)
+```
+
+### Select 2 ramets / genet
+```{r setup, include=FALSE}
+
+df <- read.csv("Genetlist.csv")
+
+# Create subset: one Control and one Heat ramet per genotype
+subset_df <- df %>%
+  group_by(Genotype, Treatment) %>%
+  slice_sample(n = 1) %>%  # Randomly select one ramet per Genotype-Treatment combination
+  ungroup()
+
+# Verify the results
+# Check number of rows (should be 65 genotypes * 2 treatments = 130)
+cat("Total rows in subset:", nrow(subset_df), "\n")
+
+# Check treatment counts (should be 65 Control, 65 Heat)
+treatment_check <- subset_df %>%
+  group_by(Treatment) %>%
+  summarise(Count = n())
+print(treatment_check)
+
+# Check genotype counts (each genotype should appear exactly twice)
+genotype_check <- subset_df %>%
+  group_by(Genotype) %>%
+  summarise(Count = n())
+if (all(genotype_check$Count == 2)) {
+  cat("Each genotype has exactly one Control and one Heat ramet.\n")
+} else {
+  cat("Warning: Some genotypes may not have both treatments.\n")
+}
+
+# Save the subset to a CSV
+write.csv(subset_df, "Physiosubset-2.csv", row.names = FALSE)
+```
+
+###Put in correct order for physio
+
+```{r setup, include=FALSE}
+
+df <- read.csv("physiosubset-2.csv")
+
+str(df)
+
+
+# Split into heat and control treatments
+heat_df <- df[df$Treatment == "Heat", ]
+control_df <- df[df$Treatment == "Control", ]
+
+# Get unique genotypes and randomize their order
+genotypes <- unique(heat_df$Genotype)
+set.seed(123) # For reproducibility
+randomized_genotypes <- sample(genotypes)
+
+# Split randomized genotypes into two halves
+n <- length(randomized_genotypes)
+half <- ceiling(n / 2)
+first_half_genotypes <- randomized_genotypes[1:half]
+second_half_genotypes <- randomized_genotypes[(half + 1):n]
+
+# Function to subset dataframe by genotypes
+subset_by_genotypes <- function(df, genotypes) {
+  df[df$Genotype %in% genotypes, ]
+}
+
+# Create the four subsets
+first_half_heat <- subset_by_genotypes(heat_df, first_half_genotypes)
+first_half_control <- subset_by_genotypes(control_df, first_half_genotypes)
+second_half_heat <- subset_by_genotypes(heat_df, second_half_genotypes)
+second_half_control <- subset_by_genotypes(control_df, second_half_genotypes)
+
+# Combine the subsets in the specified order
+ordered_df <- rbind(first_half_heat, first_half_control, second_half_heat, second_half_control)
+
+# Save to a new CSV file
+write.csv(ordered_df, "Physiosubsetordered.csv", row.names = FALSE)
+
+```
+
+## LIT list
+
+```{r cars}
+
+df <- read.csv("Genetlist.csv")
+str(df)
+
+df1 <- read.csv("physiosubset-2.csv")
+str(df1)
+
+
+# Filter df to exclude rows where Name is in df1$Name
+result_df <- df[!df$Name %in% df1$Name, ]
+
+# Save the result to a new CSV file
+write.csv(result_df, "MAPPfinal-excludingphysio.csv", row.names = FALSE)
+
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+df1 <- read.csv("physio-wrong.csv")
+str(df1)
+
+df2 <- read.csv("physio-right.csv")
+str(df2)
+
+# Find names in df2 that are not in df1
+diff_names <- setdiff(df2$Name, df1$X.3)
+
+# Print the different names
+if (length(diff_names) > 0) {
+  cat("Names present in df2 but not in df1:\n")
+  print(diff_names)
+} else {
+  cat("No names found in df2 that are not in df1.\n")
+}
+```
+
+
+```{r pressure, echo=FALSE}
+# Read the data
+df2 <- read.csv("physio-right.csv")
+df3 <- read.csv("physio-C13.csv")
+
+# Create a dataframe for the exclusion list
+exclusion_data <- data.frame(
+  Ramet = c(2, 1, 2, 1, 3, 2, 2, 2, 1, 3, 2, 1, 1, 1, 3, 3, 3, 2, 3, 1, 1, 1, 2, 3, 2, 3, 2, 2, 1, 3, 3, 3, 3),
+  Genotype = c("3s x 44e", "3s x 7e", "AC10", "AC13", "AC20", "AC2503", "AC2511", "AC2513", "AC2516", "AC2522", "AC2580", "AC2601", "AC2603", "AC2616", "AC2627", "AC2634", "AC2635", "AC29", "AC3", "AC31", "AC41/58", "AC46", "AC51", "AC6", "AC62", "AC7", "AC75", "AC76", "AC8", "AC84", "AC89", "AC90", "AC94"),
+  Name = c("21-AC-63", "21-AC-33", "AC10.2", "AC13.1", "AC20.3", "AC2503.2", "AC2511.2", "AC2513.2", "AC2516.1", "AC2522.3", "AC2580.2", "AC2601.1", "AC2603.1", "AC2616.1", "AC2627.3", "AC2634.3", "AC2635.3", "AC29.2", "AC3.3", "AC31.1", "AC41/58.1", "AC46.1", "AC51.2", "AC6.3", "AC62.2", "AC7.3", "AC75.2", "AC76.2", "AC8.1", "AC84.3", "AC89.3", "AC90.3", "AC94.3"),
+  Treatment = rep("Heat", 33),
+  Origin.Nursery = c("sexual recruit", "sexual recruit", "Looe In Situ", "Key Largo In Situ", "Key Largo In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Key Largo In Situ", "Key Largo In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Looe In Situ", "Key Largo In Situ", "Key Largo In Situ", "Key Largo In Situ", "Looe In Situ", "Key Largo In Situ", "Key Largo In Situ", "Key Largo In Situ", "Key Largo In Situ", "Key Largo In Situ", "Key Largo In Situ", "Key Largo In Situ", "Looe In Situ", "Looe In Situ", "Key Largo In Situ", "Key Largo In Situ")
+)
+
+# Exclude rows from df2 that match the exclusion_data
+df2_filtered <- df2[!do.call(paste, df2[, c("Ramet", "Genotype", "Name", "Treatment", "Origin.Nursery")]) %in%
+                    do.call(paste, exclusion_data[, c("Ramet", "Genotype", "Name", "Treatment", "Origin.Nursery")]), ]
+
+# Create a logical vector to identify names in df2_filtered that are also in df3
+is_in_df3 <- df2_filtered$Name %in% df3$Name
+
+# Reorder df2_filtered: all Heat treatments first, then Controls, with names in df3 prioritized within each treatment
+df2_ordered <- df2_filtered[order(df2_filtered$Treatment != "Heat", !is_in_df3), ]
+
+# Save the reordered dataframe as a CSV file
+write.csv(df2_ordered, "physio-right-reordered.csv", row.names = FALSE)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
